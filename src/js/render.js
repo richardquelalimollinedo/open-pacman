@@ -146,6 +146,15 @@ function drawHUD( ctx, game, W ) {
 }
 
 const GHOST_COLORS = [ '#ff0000', '#ffb8ff', '#00ffff', '#ffb852' ];
+const FEAR_COLOR = '#0000ff';
+const FEAR_FLASH_COLOR = '#ffffff';
+
+function ghostColor( game, i, frame ) {
+  if ( game.fearTicks <= 0 ) return GHOST_COLORS[ i ] || '#ff0000';
+  // Ultimo segundo: alterna azul/blanco cada 6 frames renderizados.
+  if ( game.fearTicks <= 60 && Math.floor( frame / 6 ) % 2 === 1 ) return FEAR_FLASH_COLOR;
+  return FEAR_COLOR;
+}
 
 function draw( ctx, game, frame ) {
   const grid = game.grid;
@@ -159,7 +168,7 @@ function draw( ctx, game, frame ) {
   drawDoor( ctx, grid );
   drawDots( ctx, grid );
   drawPacman( ctx, game.pacman, frame );
-  game.ghosts.forEach( ( g, i ) => drawGhost( ctx, g, GHOST_COLORS[ i ] || '#ff0000' ) );
+  game.ghosts.forEach( ( g, i ) => drawGhost( ctx, g, ghostColor( game, i, frame ) ) );
   drawHUD( ctx, game, W );
 }
 
