@@ -12,6 +12,10 @@ const OPPOSITE = { left: 'right', right: 'left', up: 'down', down: 'up' };
 
 const PACMAN_SPEED = 0.125; // 1/8 celda/frame -> alinea cada 8 frames
 const GHOST_SPEED = 0.1;    // 1/10 celda/frame
+const POWER_PELLET = 4;     // valor de celda del power pellet
+const POWER_PELLET_POINTS = 50;
+const GHOST_POINTS = 200;   // por fantasma comido durante el efecto
+const FEAR_UPDATES = 240;   // 4 s a 60 actualizaciones/s
 
 // Crea una partida nueva. Copia MAZE (pristino) a game.grid para poder comer
 // dots sin destruir el original, y reiniciar.
@@ -21,13 +25,14 @@ function createGame() {
   grid[ PACMAN_START.y ][ PACMAN_START.x ] = 0;
 
   let dots = 0;
-  for ( const row of grid ) for ( const v of row ) if ( v === 2 ) dots++;
+  for ( const row of grid ) for ( const v of row ) if ( v === 2 || v === POWER_PELLET ) dots++;
 
   return {
     state: 'start',
     score: 0,
     lives: 3,
     dotsRemaining: dots,
+    fearTicks: 0,
     grid,
     pacman: {
       x: PACMAN_START.x,
@@ -94,11 +99,17 @@ function movePacman( game ) {
       p.dir = p.nextDir;
       p.nextDir = null;
     }
-    // Comer dot.
-    if ( grid[ p.y ][ p.x ] === 2 ) {
+    // Comer dot o power pellet.
+    const tile = grid[ p.y ][ p.x ];
+    if ( tile === 2 ) {
       grid[ p.y ][ p.x ] = 0;
       game.score += 10;
       game.dotsRemaining--;
+    } else if ( tile === POWER_PELLET ) {
+      grid[ p.y ][ p.x ] = 0;
+      game.score += POWER_PELLET_POINTS;
+      game.dotsRemaining--;
+      game.fearTicks = FEAR_UPDATES; // efecto fresco, aunque ya estuviera activo
     }
     // Si no puede seguir, se detiene en la celda.
     if ( !canMove( grid, p.x, p.y, p.dir, 'pacman' ) ) return;
@@ -215,10 +226,22 @@ function ghostTarget( game, g ) {
   return { x: px, y: py };
 }
 
+// Huida: objetivo simétrico respecto a Pac-Man, recortado al tablero.
+function fearTarget( game, g ) {
+  const grid = game.grid;
+  const W = grid[ 0 ].length;
+  const H = grid.length;
+  const px = Math.round( game.pacman.x );
+  const py = Math.round( game.pacman.y );
+  const gx = Math.round( g.x );
+  const gy = Math.round( g.y );
+  return clampCell( 2 * px - gx, 2 * py - gy, W, H );
+}
+
 function decideGhost( game, g ) {
   const grid = game.grid;
   const choices = ghostChoices( grid, g );
-  const target = ghostTarget( game, g );
+  const target = game.fearTicks > 0 ? fearTarget( game, g ) : ghostTarget( game, g );
   const step = bfsNextDir( grid, g, target );
   g.dir = step && choices.includes( step ) ? step : choices[ Math.floor( Math.random() * choices.length ) ];
 }
@@ -241,6 +264,7 @@ function moveGhost( game, g ) {
 }
 
 function resetPositions( game ) {
+  game.fearTicks = 0;
   const p = game.pacman;
   p.x = PACMAN_START.x;
   p.y = PACMAN_START.y;
@@ -261,19 +285,32 @@ function update( game ) {
   movePacman( game );
   game.ghosts.forEach( ( g ) => moveGhost( game, g ) );
 
-  for ( const g of game.ghosts ) {
-    if ( collides( game.pacman, g ) ) {
-      game.lives--;
-      if ( game.lives <= 0 ) {
-        game.state = 'lost';
-        return;
-      }
-      resetPositions( game );
-      break;
+  for ( let i = 0; i < game.ghosts.length; i++ ) {
+    const g = game.ghosts[ i ];
+    if ( !collides( game.pacman, g ) ) continue;
+
+    if ( game.fearTicks > 0 ) {
+      game.score += GHOST_POINTS;
+      const start = GHOST_STARTS[ i ];
+      g.x = start.x;
+      g.y = start.y;
+      g.dir = 'up';
+      continue;
     }
+
+    game.lives--;
+    if ( game.lives <= 0 ) {
+      game.state = 'lost';
+      return;
+    }
+    resetPositions( game );
+    break;
   }
 
   if ( game.dotsRemaining <= 0 ) game.state = 'won';
+
+  // El decremento va al final: la colision de este update ve el efecto activo.
+  if ( game.fearTicks > 0 ) game.fearTicks--;
 }
 
 window.createGame = createGame;
