@@ -110,35 +110,117 @@ function movePacman( game ) {
   wrapTunnel( p, width );
 }
 
-function decideGhost( game, g ) {
-  const grid = game.grid;
-  const p = game.pacman;
-
+function ghostChoices( grid, g ) {
   const options = Object.keys( DIRS ).filter(
     ( dir ) => dir !== OPPOSITE[ g.dir ] && canMove( grid, g.x, g.y, dir, 'ghost' )
   );
   // Sin salida (callejon): permitir el giro de 180.
-  const choices = options.length ? options : [ '' + OPPOSITE[ g.dir ] ];
+  return options.length ? options : [ OPPOSITE[ g.dir ] ];
+}
 
-  if ( g.kind === 'hunter' ) {
-    const px = Math.round( p.x );
-    const py = Math.round( p.y );
-    let best = choices[ 0 ];
-    let bestDist = Infinity;
-    for ( const dir of choices ) {
+// Primer paso del camino más corto desde from hasta target (celdas enteras).
+// Respeta muros (1), permite puerta (3) y túnel (fila 14, wrap horizontal).
+function bfsNextDir( grid, from, target ) {
+  const W = grid[ 0 ].length;
+  const H = grid.length;
+  const sx = Math.round( from.x );
+  const sy = Math.round( from.y );
+  const tx = Math.max( 0, Math.min( W - 1, Math.round( target.x ) ) );
+  const ty = Math.max( 0, Math.min( H - 1, Math.round( target.y ) ) );
+  if ( sx === tx && sy === ty ) return null;
+
+  const key = ( x, y ) => y * W + x;
+  const total = W * H;
+  const seen = new Uint8Array( total );
+  const prev = new Int32Array( total );
+  prev.fill( -1 );
+  const prevDir = new Array( total ).fill( null );
+  const queue = [ { x: sx, y: sy } ];
+  let qi = 0;
+  seen[ key( sx, sy ) ] = 1;
+
+  const dirs = Object.keys( DIRS );
+  while ( qi < queue.length ) {
+    const cur = queue[ qi++ ];
+    for ( const dir of dirs ) {
       const d = DIRS[ dir ];
-      const nx = g.x + d.x;
-      const ny = g.y + d.y;
-      const dist = Math.abs( nx - px ) + Math.abs( ny - py );
-      if ( dist < bestDist ) {
-        bestDist = dist;
-        best = dir;
+      let nx = cur.x + d.x;
+      const ny = cur.y + d.y;
+      if ( ny === TUNNEL_ROW ) {
+        if ( nx < 0 ) nx += W;
+        else if ( nx >= W ) nx -= W;
       }
+      if ( ny < 0 || ny >= H || nx < 0 || nx >= W ) continue;
+      if ( grid[ ny ][ nx ] === 1 ) continue; // muro; puerta (3) permitida
+      const k = key( nx, ny );
+      if ( seen[ k ] ) continue;
+      seen[ k ] = 1;
+      prev[ k ] = key( cur.x, cur.y );
+      prevDir[ k ] = dir;
+      if ( nx === tx && ny === ty ) {
+        let ck = k;
+        let first = dir;
+        while ( prev[ ck ] !== -1 && prev[ ck ] !== key( sx, sy ) ) {
+          first = prevDir[ ck ];
+          ck = prev[ ck ];
+        }
+        return first;
+      }
+      queue.push( { x: nx, y: ny } );
     }
-    g.dir = best;
-  } else {
-    g.dir = choices[ Math.floor( Math.random() * choices.length ) ];
   }
+  return null;
+}
+
+function clampCell( x, y, W, H ) {
+  return {
+    x: Math.max( 0, Math.min( W - 1, x ) ),
+    y: Math.max( 0, Math.min( H - 1, y ) ),
+  };
+}
+
+function ghostTarget( game, g ) {
+  const grid = game.grid;
+  const W = grid[ 0 ].length;
+  const H = grid.length;
+  const px = Math.round( game.pacman.x );
+  const py = Math.round( game.pacman.y );
+  const pDir = DIRS[ game.pacman.dir ] || { x: 0, y: 0 };
+
+  if ( g.kind === 'blinky' ) {
+    return { x: px, y: py };
+  }
+
+  if ( g.kind === 'pinky' ) {
+    return clampCell( px + pDir.x * 4, py + pDir.y * 4, W, H );
+  }
+
+  if ( g.kind === 'inky' ) {
+    const blinky = game.ghosts.find( ( ghost ) => ghost.kind === 'blinky' );
+    const pinkyTarget = clampCell( px + pDir.x * 4, py + pDir.y * 4, W, H );
+    if ( !blinky ) return pinkyTarget;
+    const bx = Math.round( blinky.x );
+    const by = Math.round( blinky.y );
+    return clampCell( bx + ( pinkyTarget.x - bx ) * 2, by + ( pinkyTarget.y - by ) * 2, W, H );
+  }
+
+  if ( g.kind === 'clyde' ) {
+    const gx = Math.round( g.x );
+    const gy = Math.round( g.y );
+    const manhattan = Math.abs( gx - px ) + Math.abs( gy - py );
+    if ( manhattan > 5 ) return { x: px, y: py };
+    return clampCell( 1, 29, W, H );
+  }
+
+  return { x: px, y: py };
+}
+
+function decideGhost( game, g ) {
+  const grid = game.grid;
+  const choices = ghostChoices( grid, g );
+  const target = ghostTarget( game, g );
+  const step = bfsNextDir( grid, g, target );
+  g.dir = step && choices.includes( step ) ? step : choices[ Math.floor( Math.random() * choices.length ) ];
 }
 
 function moveGhost( game, g ) {
