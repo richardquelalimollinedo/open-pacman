@@ -14,6 +14,7 @@ const PACMAN_SPEED = 0.125; // 1/8 celda/frame -> alinea cada 8 frames
 const GHOST_SPEED = 0.1;    // 1/10 celda/frame
 const POWER_PELLET = 4;     // valor de celda del power pellet
 const POWER_PELLET_POINTS = 50;
+const FEAR_UPDATES = 240;   // 4 s a 60 actualizaciones/s
 
 // Crea una partida nueva. Copia MAZE (pristino) a game.grid para poder comer
 // dots sin destruir el original, y reiniciar.
@@ -30,6 +31,7 @@ function createGame() {
     score: 0,
     lives: 3,
     dotsRemaining: dots,
+    fearTicks: 0,
     grid,
     pacman: {
       x: PACMAN_START.x,
@@ -106,6 +108,7 @@ function movePacman( game ) {
       grid[ p.y ][ p.x ] = 0;
       game.score += POWER_PELLET_POINTS;
       game.dotsRemaining--;
+      game.fearTicks = FEAR_UPDATES; // efecto fresco, aunque ya estuviera activo
     }
     // Si no puede seguir, se detiene en la celda.
     if ( !canMove( grid, p.x, p.y, p.dir, 'pacman' ) ) return;
@@ -248,6 +251,7 @@ function moveGhost( game, g ) {
 }
 
 function resetPositions( game ) {
+  game.fearTicks = 0;
   const p = game.pacman;
   p.x = PACMAN_START.x;
   p.y = PACMAN_START.y;
@@ -281,6 +285,9 @@ function update( game ) {
   }
 
   if ( game.dotsRemaining <= 0 ) game.state = 'won';
+
+  // El decremento va al final: la colision de este update ve el efecto activo.
+  if ( game.fearTicks > 0 ) game.fearTicks--;
 }
 
 window.createGame = createGame;
