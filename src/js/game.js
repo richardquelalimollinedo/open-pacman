@@ -225,10 +225,22 @@ function ghostTarget( game, g ) {
   return { x: px, y: py };
 }
 
+// Huida: objetivo simétrico respecto a Pac-Man, recortado al tablero.
+function fearTarget( game, g ) {
+  const grid = game.grid;
+  const W = grid[ 0 ].length;
+  const H = grid.length;
+  const px = Math.round( game.pacman.x );
+  const py = Math.round( game.pacman.y );
+  const gx = Math.round( g.x );
+  const gy = Math.round( g.y );
+  return clampCell( 2 * px - gx, 2 * py - gy, W, H );
+}
+
 function decideGhost( game, g ) {
   const grid = game.grid;
   const choices = ghostChoices( grid, g );
-  const target = ghostTarget( game, g );
+  const target = game.fearTicks > 0 ? fearTarget( game, g ) : ghostTarget( game, g );
   const step = bfsNextDir( grid, g, target );
   g.dir = step && choices.includes( step ) ? step : choices[ Math.floor( Math.random() * choices.length ) ];
 }
